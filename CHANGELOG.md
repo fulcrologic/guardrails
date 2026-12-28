@@ -1,4 +1,14 @@
-# 1.3.5 (unreleased)
+# 1.4.1 (unreleased)
+
+* Fixed: since 1.4.0, `com.fulcrologic.guardrails.core` (and therefore `com.fulcrologic.guardrails.malli.core`)
+  failed to load in babashka ("Unable to resolve symbol: clojure.core/-reset-methods"). The library loads in
+  babashka again, and `>defn` and friends are checked there (spec and Malli flavors).
+* In babashka, `>defprotocol` defines a plain, unchecked protocol (plus `::Proto`). When guardrails is enabled, a
+  one-time notice says that protocol calls are not checked in babashka (suppressed by `guardrails.silent`).
+  JVM Clojure and ClojureScript behavior is unchanged.
+* Added a babashka smoke check (`bb test-bb`), run by `make tests` and in CI. Minimum tested babashka: 1.13.231.
+
+# 1.4.0
 
 * Added `>defprotocol` (spec and Malli flavors, plus a `noop` version): a `defprotocol` whose methods are declared
   with gspecs. Method calls are checked like `>defn` calls for every kind of implementation, the methods are mockable
