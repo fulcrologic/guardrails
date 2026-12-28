@@ -163,6 +163,29 @@ for your inclusions of spec namespaces.
 
 See https://github.com/fulcrologic/guardrails/blob/develop/src/main/com/fulcrologic/guardrails/noop.cljc[noop.cljc].
 
+[[babashka]]
+== Babashka
+
+Guardrails loads in https://babashka.org[babashka] (bb), and guarded functions (`>defn`, `>defn-`, `>def`, `>fdef`)
+are checked there just as on the JVM, in both the clojure.spec and the Malli flavors. Enable it the same way, with
+`-Dguardrails.enabled` (and optionally `-Dguardrails.config=...`), e.g. `bb -Dguardrails.enabled -m my.app`.
+
+* The minimum tested babashka version is *1.13.231*. That version provides `clojure.spec.alpha` without extra
+  dependencies; older babashka versions need `babashka/spec.alpha` on the classpath.
+* *Protocol calls are not checked in babashka.* See the <<protocols-caveats, `>defprotocol` caveats>>.
+* The optional `com.fulcrologic.guardrails.malli.fulcro-spec-helpers` namespace needs fulcro-spec, which is not
+  known to run in babashka.
+
+The repository has a babashka smoke check (it is also part of `make tests` and CI):
+
+[source, bash]
+-----
+$ bb test-bb
+-----
+
+It loads every namespace of the library and exercises `>defn`, `>def` and `>defprotocol` (spec and Malli) once with
+guardrails disabled and once enabled (with `:throw? true`).
+
 [[gspec-syntax]]
 == The Gspec Syntax
 
@@ -397,8 +420,15 @@ return values), work on protocol methods, whichever implementation the code unde
     (load-item the-store id) => {:item/id id}))
 -----
 
+[[protocols-caveats]]
 === Caveats
 
+* *Babashka: protocol calls are not checked.* In babashka, `>defprotocol` defines a plain, unchecked protocol (with
+  the arglists synthesized from the gspecs) that works with `deftype`/`defrecord`/`reify`, `extend-type` and
+  `extend-protocol` as usual, and it still defines the `::Store` spec/schema. When guardrails is enabled it prints a
+  one-time notice saying so (suppressed by `-Dguardrails.silent=true`). Babashka's protocols are built differently
+  from the JVM's, so the JVM's checking strategy does not apply. `>defn` functions (including ones whose gspecs use
+  `::Store`) are still checked.
 * *Inline implementations are only mockable while guardrails is enabled.* On CLJ that is any mode, including
   `:pro` (which, as for `>defn`, has no checks or mock validation). With guardrails disabled you get a plain
   `defprotocol`, so a call against a `deftype`/`defrecord`/`reify` that implements the protocol inline takes

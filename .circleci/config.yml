@@ -37,9 +37,35 @@ jobs:
           paths:
             - ~/.m2
           key: clj-{{ checksum "deps.edn" }}
+  bb:
+    # Babashka smoke check (`bb test-bb`). bb resolves bb.edn's :deps with the Clojure CLI tools, so this uses the
+    # same JVM image as the clj job and installs a pinned babashka (keep in sync with :min-bb-version in bb.edn
+    # and the minimum tested version in the README).
+    environment:
+      BB_VERSION: "1.13.231"
+      BB_SHA256: "9ab4211e8570044ce0d92521393ee38a15a5acacbf694f9cce98a88c5cdcbfa8"
+    docker:
+      - image: cimg/clojure:1.12-openjdk-21.0
+    steps:
+      - checkout
+      - run:
+          name: Install babashka
+          command: |
+            curl -fsSLo /tmp/bb.tar.gz "https://github.com/babashka/babashka/releases/download/v${BB_VERSION}/babashka-${BB_VERSION}-linux-amd64-static.tar.gz"
+            echo "${BB_SHA256}  /tmp/bb.tar.gz" | sha256sum -c -
+            mkdir -p ~/bin && tar -xzf /tmp/bb.tar.gz -C ~/bin && ~/bin/bb --version
+      - restore_cache:
+          key: bb-{{ checksum "deps.edn" }}-{{ checksum "bb.edn" }}
+      - run: ~/bin/bb test-bb
+      - save_cache:
+          paths:
+            - ~/.m2
+            - ~/.deps.clj
+          key: bb-{{ checksum "deps.edn" }}-{{ checksum "bb.edn" }}
 workflows:
   version: 2
   fullstack:
     jobs:
       - clj
       - cljs
+      - bb

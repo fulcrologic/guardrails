@@ -1,0 +1,27 @@
+;; Babashka smoke check for guardrails. Run with `bb test-bb` (see README, "Babashka").
+;; The library itself comes from deps.edn (via :local/root), so versions cannot drift.
+{:min-bb-version "1.13.231"
+ :paths          ["src/test-bb"]
+ :deps           {com.fulcrologic/guardrails {:local/root "."}}
+ :tasks
+ {:requires ([babashka.process :as p])
+  test-bb
+  {:doc  "Babashka smoke check: loads every guardrails ns and exercises >defn/>def/>defprotocol (spec and Malli) with checking off and on."
+   :task (let [;; the running bb binary, so the child processes use the same babashka version
+               bb     (-> (java.lang.ProcessHandle/current) .info .command (.orElse "bb"))
+               run    (fn [label & args]
+                        (println (str "\n=== bb smoke check: " label))
+                        (let [{:keys [exit]} (apply p/shell {:continue true} bb args)]
+                          (when-not (zero? exit)
+                            (println (str "FAILED: " label " (exit " exit ")"))
+                            (System/exit exit))))
+               runner "com.fulcrologic.guardrails.bb.runner"]
+           (run "guardrails disabled" "-m" runner "smoke")
+           (run "guardrails enabled (throw? true)"
+                "-Dguardrails.enabled=true" "-Dguardrails.silent=true"
+                "-Dguardrails.config=guardrails-test.edn"
+                "-m" runner "smoke")
+           (run "guardrails enabled, not silent (one-time protocol notice)"
+                "-Dguardrails.enabled=true" "-Dguardrails.config=guardrails-test.edn"
+                "-m" runner "notice")
+           (println "\nbb smoke check: ALL PASSED"))}}}

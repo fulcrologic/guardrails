@@ -1051,8 +1051,25 @@
 ;; CLJS: The raw dispatch fn is captured in a private var, and the method var is re-defined as a checked `defn` that
 ;;       calls the dispatch fn's arity props directly. At compile time the re-def is hidden from the redef warning and
 ;;       the var's analyzer entry is demoted to a non-fn-var so that `:static-fns` call sites tolerate mocks.
+;; BB:   Babashka (SCI) protocols have neither `:method-builders` nor `-reset-methods`, and their method vars hold
+;;       multimethods that later `extend*` calls add to, so neither strategy applies. A plain, UNCHECKED
+;;       `defprotocol` (plus `::Proto`) is emitted, and a one-time notice says so when guardrails is enabled.
 
-#?(:clj
+#?(:bb
+   (defonce ^:private bb-protocol-notice-shown? (atom false)))
+
+#?(:bb
+   (defn- bb-protocol-notice!
+     "INTERNAL. Babashka macro time. Reports (once per process, unless `guardrails.silent` is set) that protocol
+     method calls are not checked in babashka."
+     []
+     (when (and (compare-and-set! bb-protocol-notice-shown? false true)
+                (not (System/getProperty "guardrails.silent")))
+       (utils/report-info (str "GUARDRAILS: >defprotocol method calls are NOT checked in babashka. Guarded protocols "
+                               "are defined as plain protocols (>defn and friends are still checked).")))))
+
+#?(:bb nil
+   :clj
    (defn ^:no-doc -restore-protocol-meta!
      "INTERNAL. CLJ runtime. Restores `:protocol` on the method vars of `proto-sym` that a previous `>defprotocol`
      stripped, so that re-evaluating the `defprotocol` does not warn about overwriting the methods."
@@ -1063,7 +1080,8 @@
            (when (= pv (::protocol (meta v)))
              (alter-meta! v assoc :protocol pv)))))))
 
-#?(:clj
+#?(:bb nil
+   :clj
    (defn ^:no-doc -unprotect-methods!
      "INTERNAL. CLJ runtime. Replaces `:protocol` in the metadata of the `method-vars` of `protocol-var` (so that call
      sites compiled from now on call through the var, which keeps them checked and mockable), merging in `extra-meta`
@@ -1076,7 +1094,8 @@
                                    (merge (get extra-meta v))))))
      protocol-var))
 
-#?(:clj
+#?(:bb nil
+   :clj
    (defn ^:no-doc -install-checks!
      "INTERNAL. CLJ runtime. Wraps the `:method-builders` of `protocol-var` with `wrapper-factories` (a map from method
      var to `(fn [built-fn] checked-fn)`), unprotects the method vars (see `-unprotect-methods!`), and re-runs
@@ -1177,7 +1196,8 @@
                                        :guardrails/fn-ref (if (cljs-env? env) `(var ~name) (clj-var-ref nsname name))}))
           methods)))
 
-#?(:clj
+#?(:bb nil
+   :clj
    (defn- clj-checked-expansion
      [env psym nsname pconfig {:keys [methods]} proto-form def-form register]
      (let [malli?    (:guardrails/malli? env)
@@ -1208,7 +1228,8 @@
           ~@register
           '~psym))))
 
-#?(:clj
+#?(:bb nil
+   :clj
    (defn- clj-pro-expansion
      "`:pro` mode on CLJ: a plain `defprotocol` (no checks) whose method vars are unprotected, so that calls against
      inline implementations stay mockable, as `>defn` functions are in `:pro` mode."
@@ -1267,12 +1288,15 @@
            register   (when (#{:pro :all} mode)
                         (registration-forms env nsname (:methods parsed) malli?))
            result     (if cljs? psym `'~psym)]
-       (cond
-         (not cfg) `(do ~proto-form ~def-form ~result)
-         (and (= :pro mode) (not cljs?)) (clj-pro-expansion psym nsname parsed proto-form def-form register)
-         (= :pro mode) `(do ~proto-form ~def-form ~@register ~result)
-         cljs? (cljs-checked-expansion env psym pconfig parsed proto-form def-form register)
-         :else (clj-checked-expansion env psym nsname pconfig parsed proto-form def-form register)))))
+       #?(:bb (do
+                (when cfg (bb-protocol-notice!))
+                `(do ~proto-form ~def-form ~result))
+          :clj (cond
+                 (not cfg) `(do ~proto-form ~def-form ~result)
+                 (and (= :pro mode) (not cljs?)) (clj-pro-expansion psym nsname parsed proto-form def-form register)
+                 (= :pro mode) `(do ~proto-form ~def-form ~@register ~result)
+                 cljs? (cljs-checked-expansion env psym pconfig parsed proto-form def-form register)
+                 :else (clj-checked-expansion env psym nsname pconfig parsed proto-form def-form register))))))
 
 #?(:clj
    (defmacro >defprotocol
